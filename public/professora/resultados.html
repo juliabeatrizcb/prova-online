@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resultados — Professora</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <a href="/" class="marca">📝 Provas Online</a>
+    <a href="#" id="link-voltar" class="link">← Voltar para a sala</a>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <h1 id="titulo-prova">Carregando...</h1>
+      <p class="subtitulo" id="resumo-prova"></p>
+    </div>
+
+    <div id="lista-tentativas"></div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const provaId = params.get('id');
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+
+function badgeStatus(status) {
+  const nomes = { em_andamento: 'Em andamento', concluida: 'Concluída', encerrada_violacao: 'Encerrada (saiu da tela)' };
+  return `<span class="badge ${status}">${nomes[status] || status}</span>`;
+}
+
+async function carregar() {
+  const data = await ProvaAuth.fetchProfessora(`/api/professora/provas/${provaId}/resultados`);
+  document.getElementById('titulo-prova').textContent = data.prova.titulo;
+  document.getElementById('resumo-prova').textContent =
+    `${data.tentativas.length} tentativa(s) · pontuação máxima: ${data.prova.total_pontos_possiveis}`;
+
+  const el = document.getElementById('lista-tentativas');
+  if (!data.tentativas.length) {
+    el.innerHTML = '<div class="card"><p class="subtitulo">Nenhum aluno realizou esta prova ainda.</p></div>';
+    return;
+  }
+
+  el.innerHTML = data.tentativas.map(t => `
+    <div class="card">
+      <div class="lista-item" style="border:none; padding:0 0 10px;">
+        <div>
+          <strong>${escapeHtml(t.aluno_nome)}</strong> ${badgeStatus(t.status)}
+          <br><span class="subtitulo">Iniciada em ${formatarData(t.iniciada_em)}${t.finalizada_em ? ' · finalizada em ' + formatarData(t.finalizada_em) : ''}</span>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:22px; font-weight:700;">${(t.nota_final ?? t.nota_automatica ?? 0)} / ${t.total_pontos_possiveis}</div>
+        </div>
+      </div>
+      ${t.respostas.map(r => renderizarQuestaoResposta(r)).join('')}
+    </div>
+  `).join('');
+}
+
+function formatarData(iso) {
+  if (!iso) return '';
+  return new Date(iso.replace(' ', 'T') + 'Z').toLocaleString('pt-BR');
+}
+
+function renderizarQuestaoResposta(r) {
+  if (r.tipo === 'multipla') {
+    const marca = r.correta === true ? '<span class="correta-marca">✓ Correta</span>'
+      : r.correta === false ? '<span class="incorreta-marca">✗ Incorreta</span>'
+      : '<span class="subtitulo">Não respondida</span>';
+    const opcoes = (r.opcoes || []).map(o => `${o.letra}) ${escapeHtml(o.texto)}`).join(' · ');
+    return `
+      <div class="questao-card">
+        <div class="questao-numero">Questão ${r.ordem} · múltipla escolha · ${r.pontos_obtidos}/${r.pontos} pts</div>
+        <p><strong>${escapeHtml(r.enunciado)}</strong></p>
+        <p class="subtitulo" style="font-size:13px;">${opcoes}</p>
+        <p>Resposta do aluno: <strong>${r.resposta_aluno ? r.resposta_aluno.toUpperCase() : '(em branco)'}</strong> · Gabarito: <strong>${(r.resposta_correta || '').toUpperCase()}</strong> ${marca}</p>
+      </div>`;
+  }
+
+  return `
+    <div class="questao-card">
+      <div class="questao-numero">Questão ${r.ordem} · dissertativa</div>
+      <p><strong>${escapeHtml(r.enunciado)}</strong></p>
+      <p style="white-space: pre-wrap; background:#f8fafc; padding:10px 12px; border-radius:8px;">${escapeHtml(r.resposta_aluno) || '<em>(em branco)</em>'}</p>
+      <div class="grade-pontos">
+        <label style="margin:0;">Nota (0 a ${r.pontos}):</label>
+        <input type="number" min="0" max="${r.pontos}" step="0.5" value="${r.pontos_obtidos}" id="pontos-${r.resposta_id}">
+        <button class="secundario" style="margin-top:0;" onclick="salvarPontos(${r.resposta_id}, ${r.pontos})">Salvar</button>
+        <span id="status-pontos-${r.resposta_id}" class="subtitulo"></span>
+      </div>
+    </div>`;
+}
+
+window.salvarPontos = async (respostaId, maximo) => {
+  const input = document.getElementById(`pontos-${respostaId}`);
+  let valor = parseFloat(input.value);
+  if (isNaN(valor)) valor = 0;
+  valor = Math.max(0, Math.min(valor, maximo));
+  input.value = valor;
+
+  const statusEl = document.getElementById(`status-pontos-${respostaId}`);
+  try {
+    await ProvaAuth.fetchProfessora(`/api/professora/respostas/${respostaId}/pontuar`, { method: 'POST', body: { pontos: valor } });
+    statusEl.textContent = 'Salvo ✓';
+    setTimeout(() => carregar(), 600);
+  } catch (err) {
+    statusEl.textContent = 'Erro ao salvar';
+  }
+};
+
+document.getElementById('link-voltar').addEventListener('click', async (e) => {
+  e.preventDefault();
+  const prova = await ProvaAuth.fetchProfessora(`/api/professora/provas/${provaId}`);
+  window.location.href = `/professora/sala.html?id=${prova.sala_id}`;
+});
+
+carregar();
+</script>
+</body>
+</html>

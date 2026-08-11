@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sala — Professora</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <a href="/" class="marca">📝 Provas Online</a>
+    <a href="/professora/dashboard.html" class="link">← Minhas salas</a>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <h1 id="nome-sala">Carregando...</h1>
+      <p class="subtitulo">Código de acesso da sala: <span class="codigo-sala" id="codigo-sala">------</span></p>
+      <button class="secundario" id="btn-redefinir-senha">Redefinir senha de acesso</button>
+      <div class="sucesso" id="sucesso-senha"></div>
+    </div>
+
+    <div class="card">
+      <h3>Criar prova a partir de um documento</h3>
+      <p class="subtitulo">Envie um arquivo .docx, .pdf ou .txt com as questões no formato esperado (veja o README do projeto). Questões de múltipla escolha precisam de alternativas "a)", "b)"... e uma linha "Resposta: <em>letra</em>". Questões sem alternativas, ou marcadas com "[Dissertativa]", viram perguntas dissertativas. Uma linha opcional "Pontos: <em>número</em>" define o valor da questão (padrão: 1 ponto).</p>
+      <form id="form-prova">
+        <label for="titulo-prova">Título da prova</label>
+        <input type="text" id="titulo-prova" placeholder="Ex: Avaliação Bimestral - Capítulo 3">
+
+        <label for="duracao-prova">Duração em minutos (opcional)</label>
+        <input type="number" id="duracao-prova" min="1" placeholder="Ex: 60">
+
+        <label for="arquivo-prova">Documento com as questões</label>
+        <input type="file" id="arquivo-prova" accept=".docx,.pdf,.txt" required>
+
+        <button type="submit" id="btn-enviar-prova">Gerar questionário</button>
+      </form>
+      <div class="erro" id="erro-prova"></div>
+      <div class="sucesso" id="sucesso-prova"></div>
+    </div>
+
+    <div class="card">
+      <h3>Provas desta sala</h3>
+      <div id="lista-provas"><p class="subtitulo">Carregando...</p></div>
+    </div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const salaId = params.get('id');
+if (!salaId) window.location.href = '/professora/dashboard.html';
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+
+async function carregarSala() {
+  try {
+    const sala = await ProvaAuth.fetchProfessora(`/api/professora/salas/${salaId}`);
+    document.getElementById('nome-sala').textContent = sala.nome;
+    document.getElementById('codigo-sala').textContent = sala.codigo;
+    renderizarProvas(sala.provas);
+  } catch (err) {
+    document.getElementById('nome-sala').textContent = 'Sala não encontrada';
+  }
+}
+
+function renderizarProvas(provas) {
+  const el = document.getElementById('lista-provas');
+  if (!provas.length) {
+    el.innerHTML = '<p class="subtitulo">Nenhuma prova criada ainda.</p>';
+    return;
+  }
+  el.innerHTML = provas.map(p => `
+    <div class="lista-item">
+      <div>
+        <strong>${escapeHtml(p.titulo)}</strong>
+        <span class="badge ${p.ativa ? 'ativa' : 'inativa'}">${p.ativa ? 'Ativa' : 'Inativa'}</span>
+        <br>
+        <span class="subtitulo">${p.total_questoes} questão(ões) · ${p.total_tentativas} tentativa(s)${p.duracao_minutos ? ' · ' + p.duracao_minutos + ' min' : ''}</span>
+      </div>
+      <div class="linha" style="flex:0; gap:8px;">
+        <button class="secundario" style="margin-top:0;" onclick="alternarAtiva(${p.id}, ${p.ativa ? 0 : 1})">${p.ativa ? 'Desativar' : 'Ativar'}</button>
+        <a class="botao" style="margin-top:0;" href="/professora/resultados.html?id=${p.id}">Resultados</a>
+        <button class="perigo" style="margin-top:0;" onclick="excluirProva(${p.id})">Excluir</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+window.alternarAtiva = async (provaId, novoValor) => {
+  await ProvaAuth.fetchProfessora(`/api/professora/provas/${provaId}`, { method: 'PATCH', body: { ativa: novoValor } });
+  carregarSala();
+};
+
+window.excluirProva = async (provaId) => {
+  if (!confirm('Tem certeza que deseja excluir esta prova e todas as respostas dos alunos?')) return;
+  await ProvaAuth.fetchProfessora(`/api/professora/provas/${provaId}`, { method: 'DELETE' });
+  carregarSala();
+};
+
+document.getElementById('btn-redefinir-senha').addEventListener('click', async () => {
+  if (!confirm('Isso vai gerar uma nova senha de acesso para a sala. Continuar?')) return;
+  const data = await ProvaAuth.fetchProfessora(`/api/professora/salas/${salaId}/redefinir-senha`, { method: 'POST' });
+  const el = document.getElementById('sucesso-senha');
+  el.innerHTML = `Nova senha: <strong>${escapeHtml(data.nova_senha)}</strong> — anote e compartilhe com os alunos.`;
+  el.classList.add('mostrar');
+});
+
+document.getElementById('form-prova').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const erroEl = document.getElementById('erro-prova');
+  const sucessoEl = document.getElementById('sucesso-prova');
+  erroEl.classList.remove('mostrar');
+  sucessoEl.classList.remove('mostrar');
+
+  const arquivo = document.getElementById('arquivo-prova').files[0];
+  if (!arquivo) return;
+
+  const formData = new FormData();
+  formData.append('arquivo', arquivo);
+  formData.append('titulo', document.getElementById('titulo-prova').value);
+  const duracao = document.getElementById('duracao-prova').value;
+  if (duracao) formData.append('duracao_minutos', duracao);
+
+  const btn = document.getElementById('btn-enviar-prova');
+  btn.disabled = true;
+  btn.textContent = 'Processando...';
+
+  try {
+    const data = await ProvaAuth.fetchProfessora(`/api/professora/salas/${salaId}/provas`, { method: 'POST', body: formData });
+    sucessoEl.textContent = `Prova "${data.titulo}" criada com ${data.total_questoes} questão(ões)!`;
+    sucessoEl.classList.add('mostrar');
+    document.getElementById('form-prova').reset();
+    carregarSala();
+  } catch (err) {
+    erroEl.textContent = err.message;
+    erroEl.classList.add('mostrar');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Gerar questionário';
+  }
+});
+
+carregarSala();
+</script>
+</body>
+</html>

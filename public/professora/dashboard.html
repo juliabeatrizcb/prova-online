@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Minhas salas — Professora</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <a href="/" class="marca">📝 Provas Online</a>
+    <div>
+      <span id="nome-professora" style="margin-right:14px; font-size:14px; color:#6b7280;"></span>
+      <button class="secundario" id="btn-sair" style="margin-top:0;">Sair</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <h1>Minhas salas</h1>
+    <p class="subtitulo">Crie uma sala para cada turma. Cada sala tem um código e uma senha de acesso para os alunos.</p>
+
+    <div class="card">
+      <h3>Criar nova sala</h3>
+      <form id="form-sala">
+        <div class="linha">
+          <div>
+            <label for="nome-sala">Nome da sala/turma</label>
+            <input type="text" id="nome-sala" placeholder="Ex: 9º Ano B - Matemática" required>
+          </div>
+          <div>
+            <label for="senha-sala">Senha de acesso dos alunos</label>
+            <input type="text" id="senha-sala" placeholder="Ex: prova2026" required minlength="4">
+          </div>
+        </div>
+        <button type="submit">Criar sala</button>
+      </form>
+      <div class="erro" id="erro-sala"></div>
+      <div class="sucesso" id="sucesso-sala"></div>
+    </div>
+
+    <div class="card">
+      <h3>Salas criadas</h3>
+      <div id="lista-salas"><p class="subtitulo">Carregando...</p></div>
+    </div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+async function carregarMe() {
+  if (!ProvaAuth.getProfessoraToken()) { window.location.href = '/professora/login.html'; return; }
+  try {
+    const data = await ProvaAuth.fetchProfessora('/api/professora/me');
+    document.getElementById('nome-professora').textContent = data.nome;
+  } catch (err) { /* fetchProfessora já redireciona em caso de 401 */ }
+}
+
+async function carregarSalas() {
+  const salas = await ProvaAuth.fetchProfessora('/api/professora/salas');
+  const el = document.getElementById('lista-salas');
+  if (!salas.length) {
+    el.innerHTML = '<p class="subtitulo">Nenhuma sala criada ainda.</p>';
+    return;
+  }
+  el.innerHTML = salas.map(s => `
+    <div class="lista-item">
+      <div>
+        <strong>${escapeHtml(s.nome)}</strong><br>
+        <span class="codigo-sala">${s.codigo}</span>
+        <span class="subtitulo" style="margin-left:8px;">${s.total_provas} prova(s)</span>
+      </div>
+      <a class="botao secundario" style="margin-top:0;" href="/professora/sala.html?id=${s.id}">Abrir</a>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+document.getElementById('form-sala').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const erroEl = document.getElementById('erro-sala');
+  const sucessoEl = document.getElementById('sucesso-sala');
+  erroEl.classList.remove('mostrar');
+  sucessoEl.classList.remove('mostrar');
+  const senhaDigitada = document.getElementById('senha-sala').value;
+  const body = {
+    nome: document.getElementById('nome-sala').value,
+    senha: senhaDigitada
+  };
+  try {
+    const data = await ProvaAuth.fetchProfessora('/api/professora/salas', { method: 'POST', body });
+    document.getElementById('form-sala').reset();
+    sucessoEl.innerHTML = `Sala criada! Código: <strong>${data.codigo}</strong> — Senha: <strong>${escapeHtml(senhaDigitada)}</strong><br>Anote esses dados, eles não serão mostrados novamente (mas você pode redefinir a senha a qualquer momento).`;
+    sucessoEl.classList.add('mostrar');
+    carregarSalas();
+  } catch (err) {
+    erroEl.textContent = err.message;
+    erroEl.classList.add('mostrar');
+  }
+});
+
+document.getElementById('btn-sair').addEventListener('click', async () => {
+  try { await ProvaAuth.fetchProfessora('/api/professora/logout', { method: 'POST' }); } catch (e) {}
+  ProvaAuth.limparProfessoraToken();
+  window.location.href = '/';
+});
+
+carregarMe();
+carregarSalas();
+</script>
+</body>
+</html>

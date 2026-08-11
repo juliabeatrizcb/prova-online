@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Criar conta — Professora</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="container estreito">
+    <div class="card">
+      <h1>Criar conta</h1>
+      <p class="subtitulo">Área da professora</p>
+
+      <form id="form-registro">
+        <label for="nome">Nome</label>
+        <input type="text" id="nome" required>
+
+        <label for="email">Email</label>
+        <input type="email" id="email" required>
+
+        <label for="senha">Senha (mínimo 6 caracteres)</label>
+        <input type="password" id="senha" required minlength="6">
+
+        <button type="submit">Criar conta</button>
+      </form>
+      <div class="erro" id="erro"></div>
+      <p style="margin-top:18px; font-size:14px;">Já tem conta? <a class="link" href="/professora/login.html">Entrar</a></p>
+    </div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+document.getElementById('form-registro').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const erroEl = document.getElementById('erro');
+  erroEl.classList.remove('mostrar');
+
+  const body = {
+    nome: document.getElementById('nome').value,
+    email: document.getElementById('email').value,
+    senha: document.getElementById('senha').value
+  };
+
+  try {
+    const data = await ProvaAuth.fetchProfessora('/api/professora/registrar', { method: 'POST', body });
+    ProvaAuth.setProfessoraToken(data.token);
+    window.location.href = '/professora/dashboard.html';
+  } catch (err) {
+    erroEl.textContent = err.message;
+    erroEl.classList.add('mostrar');
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Provas disponíveis</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <span class="marca">📝 Provas Online</span>
+    <button class="secundario" id="btn-sair" style="margin-top:0;">Sair</button>
+  </header>
+
+  <div class="container">
+    <h1>Provas disponíveis</h1>
+    <div id="lista"><p class="subtitulo">Carregando...</p></div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+if (!ProvaAuth.getAlunoToken()) window.location.href = '/aluno/entrar.html';
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+
+async function carregar() {
+  const provas = await ProvaAuth.fetchAluno('/api/aluno/provas');
+  const el = document.getElementById('lista');
+
+  if (!provas.length) {
+    el.innerHTML = '<div class="card"><p class="subtitulo">Nenhuma prova disponível no momento.</p></div>';
+    return;
+  }
+
+  el.innerHTML = provas.map(p => {
+    let acao;
+    if (!p.minha_tentativa) {
+      acao = `<a class="botao" style="margin-top:0;" href="/aluno/prova.html?id=${p.id}">Iniciar prova</a>`;
+    } else if (p.minha_tentativa.status === 'em_andamento') {
+      acao = `<a class="botao" style="margin-top:0;" href="/aluno/prova.html?id=${p.id}">Continuar prova</a>`;
+    } else {
+      const rotulo = p.minha_tentativa.status === 'encerrada_violacao' ? 'Encerrada (saída da tela)' : 'Enviada';
+      acao = `<span class="badge ${p.minha_tentativa.status}">${rotulo}</span>`;
+    }
+    return `
+      <div class="card">
+        <div class="lista-item" style="border:none; padding:0;">
+          <div>
+            <strong>${escapeHtml(p.titulo)}</strong>
+            <br><span class="subtitulo">${p.total_questoes} questão(ões)${p.duracao_minutos ? ' · ' + p.duracao_minutos + ' min' : ''}</span>
+          </div>
+          <div>${acao}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+document.getElementById('btn-sair').addEventListener('click', async () => {
+  try { await ProvaAuth.fetchAluno('/api/aluno/sair', { method: 'POST' }); } catch (e) {}
+  ProvaAuth.limparAlunoToken();
+  window.location.href = '/aluno/entrar.html';
+});
+
+carregar();
+</script>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prova</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <div id="tela-instrucoes" class="container estreito">
+    <div class="card">
+      <h1>Antes de começar</h1>
+      <div class="aviso-caixa">
+        ⚠️ <strong>Atenção:</strong> depois de iniciar, não saia desta tela, não minimize a janela e não troque de aba.
+        Se você sair da tela da prova por qualquer motivo, a prova será <strong>encerrada automaticamente</strong>
+        e enviada com as respostas que já tiverem sido dadas até aquele momento.
+      </div>
+      <p id="info-prova" class="subtitulo">Carregando informações da prova...</p>
+      <button id="btn-iniciar">Iniciar prova</button>
+      <div class="erro" id="erro-inicial"></div>
+    </div>
+  </div>
+
+  <div id="tela-prova" style="display:none;">
+    <div class="barra-topo-prova">
+      <strong id="titulo-prova-topo"></strong>
+      <span class="timer" id="timer"></span>
+    </div>
+    <div class="container">
+      <div id="questoes"></div>
+      <div class="card">
+        <button id="btn-finalizar">Finalizar e enviar prova</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tela-final" class="container estreito" style="display:none;">
+    <div class="card" style="text-align:center;">
+      <h1 id="titulo-final">Prova enviada</h1>
+      <p id="mensagem-final" class="subtitulo"></p>
+      <a class="botao" href="/aluno/provas.html">Voltar para a lista de provas</a>
+    </div>
+  </div>
+
+  <div class="overlay-bloqueio" id="overlay-bloqueio">
+    <div class="conteudo">
+      <h1>Prova encerrada</h1>
+      <p>Você saiu da tela da prova, então ela foi encerrada e enviada automaticamente com as respostas registradas até este momento.</p>
+      <a class="botao" href="/aluno/provas.html">Voltar</a>
+    </div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+if (!ProvaAuth.getAlunoToken()) window.location.href = '/aluno/entrar.html';
+
+const params = new URLSearchParams(window.location.search);
+const provaId = params.get('id');
+
+let tentativaId = null;
+let questoes = [];
+let respostasSalvas = {};
+let provaAtiva = false;     // true somente durante a prova, habilita a detecção de saída de tela
+let finalizando = false;
+let deadline = null;
+let intervalTimer = null;
+let debounceTextarea = {};
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+
+async function carregarInfoInicial() {
+  try {
+    const provas = await ProvaAuth.fetchAluno('/api/aluno/provas');
+    const prova = provas.find(p => String(p.id) === String(provaId));
+    if (!prova) {
+      document.getElementById('info-prova').textContent = 'Prova não encontrada ou indisponível.';
+      document.getElementById('btn-iniciar').disabled = true;
+      return;
+    }
+    if (prova.minha_tentativa && prova.minha_tentativa.status !== 'em_andamento') {
+      document.getElementById('info-prova').textContent = 'Você já finalizou esta prova.';
+      document.getElementById('btn-iniciar').disabled = true;
+      return;
+    }
+    document.getElementById('info-prova').textContent =
+      `${prova.titulo} — ${prova.total_questoes} questão(ões)` +
+      (prova.duracao_minutos ? ` — tempo limite: ${prova.duracao_minutos} minutos` : '');
+  } catch (err) {
+    document.getElementById('info-prova').textContent = 'Erro ao carregar a prova.';
+  }
+}
+
+document.getElementById('btn-iniciar').addEventListener('click', async () => {
+  const erroEl = document.getElementById('erro-inicial');
+  erroEl.classList.remove('mostrar');
+  try {
+    const data = await ProvaAuth.fetchAluno(`/api/aluno/provas/${provaId}/iniciar`, { method: 'POST' });
+
+    tentativaId = data.tentativa_id;
+    questoes = data.questoes;
+    respostasSalvas = data.respostas_salvas || {};
+
+    document.getElementById('titulo-prova-topo').textContent = data.prova.titulo;
+
+    if (data.prova.duracao_minutos) {
+      const inicio = new Date(data.iniciada_em.replace(' ', 'T') + 'Z');
+      deadline = new Date(inicio.getTime() + data.prova.duracao_minutos * 60000);
+    } else {
+      deadline = null;
+    }
+
+    renderizarQuestoes();
+    document.getElementById('tela-instrucoes').style.display = 'none';
+    document.getElementById('tela-prova').style.display = 'block';
+
+    // Pede tela cheia (requer gesto do usuário, o clique no botão conta)
+    const el = document.documentElement;
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    }
+
+    provaAtiva = true;
+    iniciarTimer();
+    ativarDeteccaoDeSaida();
+  } catch (err) {
+    erroEl.textContent = err.message;
+    erroEl.classList.add('mostrar');
+  }
+});
+
+function renderizarQuestoes() {
+  const el = document.getElementById('questoes');
+  el.innerHTML = questoes.map(q => {
+    const respostaAtual = respostasSalvas[q.id] || '';
+    if (q.tipo === 'multipla') {
+      const opcoes = (q.opcoes || []).map(o => `
+        <label class="opcao">
+          <input type="radio" name="questao-${q.id}" value="${o.letra}" ${respostaAtual === o.letra ? 'checked' : ''}
+            onchange="salvarResposta(${q.id}, this.value)">
+          <span><strong>${o.letra.toUpperCase()})</strong> ${escapeHtml(o.texto)}</span>
+        </label>
+      `).join('');
+      return `
+        <div class="questao-card">
+          <div class="questao-numero">Questão ${q.ordem} · múltipla escolha</div>
+          <p><strong>${escapeHtml(q.enunciado)}</strong></p>
+          ${opcoes}
+        </div>`;
+    }
+    return `
+      <div class="questao-card">
+        <div class="questao-numero">Questão ${q.ordem} · dissertativa</div>
+        <p><strong>${escapeHtml(q.enunciado)}</strong></p>
+        <textarea rows="5" placeholder="Digite sua resposta..." oninput="agendarSalvarTextarea(${q.id}, this.value)">${escapeHtml(respostaAtual)}</textarea>
+      </div>`;
+  }).join('');
+}
+
+window.salvarResposta = async (questaoId, resposta) => {
+  try {
+    await ProvaAuth.fetchAluno(`/api/aluno/tentativas/${tentativaId}/responder`, {
+      method: 'POST',
+      body: { questao_id: questaoId, resposta }
+    });
+  } catch (e) { /* falha de rede silenciosa, resposta permanece na tela */ }
+};
+
+window.agendarSalvarTextarea = (questaoId, valor) => {
+  clearTimeout(debounceTextarea[questaoId]);
+  debounceTextarea[questaoId] = setTimeout(() => salvarResposta(questaoId, valor), 700);
+};
+
+function iniciarTimer() {
+  const timerEl = document.getElementById('timer');
+  if (!deadline) { timerEl.textContent = ''; return; }
+
+  intervalTimer = setInterval(() => {
+    const restanteMs = deadline - new Date();
+    if (restanteMs <= 0) {
+      clearInterval(intervalTimer);
+      timerEl.textContent = '00:00';
+      finalizarProva('concluida', 'O tempo da prova acabou. Suas respostas foram enviadas automaticamente.');
+      return;
+    }
+    const min = Math.floor(restanteMs / 60000);
+    const seg = Math.floor((restanteMs % 60000) / 1000);
+    timerEl.textContent = `${String(min).padStart(2, '0')}:${String(seg).padStart(2, '0')}`;
+  }, 500);
+}
+
+function ativarDeteccaoDeSaida() {
+  document.addEventListener('visibilitychange', aoSairDaTela);
+  window.addEventListener('blur', aoSairDaTela);
+  document.addEventListener('fullscreenchange', aoMudarFullscreen);
+  window.addEventListener('beforeunload', aoTentarFechar);
+
+  // dificulta copiar/colar durante a prova
+  document.addEventListener('contextmenu', bloquearEvento);
+  document.addEventListener('copy', bloquearEvento);
+  document.addEventListener('paste', bloquearEvento);
+}
+
+function desativarDeteccaoDeSaida() {
+  document.removeEventListener('visibilitychange', aoSairDaTela);
+  window.removeEventListener('blur', aoSairDaTela);
+  document.removeEventListener('fullscreenchange', aoMudarFullscreen);
+  window.removeEventListener('beforeunload', aoTentarFechar);
+  document.removeEventListener('contextmenu', bloquearEvento);
+  document.removeEventListener('copy', bloquearEvento);
+  document.removeEventListener('paste', bloquearEvento);
+}
+
+function bloquearEvento(e) { e.preventDefault(); }
+
+function aoSairDaTela() {
+  if (!provaAtiva) return;
+  if (document.hidden) {
+    finalizarProva('violacao');
+  }
+}
+
+function aoMudarFullscreen() {
+  if (!provaAtiva) return;
+  if (!document.fullscreenElement) {
+    finalizarProva('violacao');
+  }
+}
+
+function aoTentarFechar(e) {
+  if (!provaAtiva) return;
+  // sendBeacon não permite definir o cabeçalho Authorization, então o token
+  // vai no corpo da requisição (o servidor aceita esse fallback nesse caso).
+  const payload = JSON.stringify({ motivo: 'violacao', token: ProvaAuth.getAlunoToken() });
+  navigator.sendBeacon &&
+    navigator.sendBeacon(`/api/aluno/tentativas/${tentativaId}/finalizar`, new Blob([payload], { type: 'application/json' }));
+  e.preventDefault();
+  e.returnValue = '';
+}
+
+async function finalizarProva(motivo, mensagemPersonalizada) {
+  if (finalizando || !provaAtiva) return;
+  finalizando = true;
+  provaAtiva = false;
+  desativarDeteccaoDeSaida();
+  if (intervalTimer) clearInterval(intervalTimer);
+
+  try {
+    await ProvaAuth.fetchAluno(`/api/aluno/tentativas/${tentativaId}/finalizar`, { method: 'POST', body: { motivo } });
+  } catch (e) { /* ignora falha de rede no envio final */ }
+
+  if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+
+  document.getElementById('tela-prova').style.display = 'none';
+  document.getElementById('tela-instrucoes').style.display = 'none';
+
+  if (motivo === 'violacao') {
+    document.getElementById('overlay-bloqueio').classList.add('mostrar');
+  } else {
+    document.getElementById('titulo-final').textContent = 'Prova enviada!';
+    document.getElementById('mensagem-final').textContent =
+      mensagemPersonalizada || 'Sua prova foi enviada com sucesso. Aguarde a professora corrigir as questões dissertativas.';
+    document.getElementById('tela-final').style.display = 'block';
+  }
+}
+
+document.getElementById('btn-finalizar').addEventListener('click', () => {
+  if (confirm('Tem certeza que deseja finalizar e enviar a prova? Você não poderá mais alterar as respostas.')) {
+    finalizarProva('concluida');
+  }
+});
+
+carregarInfoInicial();
+</script>
+</body>
+</html>

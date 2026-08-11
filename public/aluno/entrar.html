@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Entrar na prova</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="container estreito">
+    <div class="card">
+      <h1>Entrar na sala</h1>
+      <p class="subtitulo">Peça o código da sala e a senha de acesso para sua professora.</p>
+
+      <form id="form-entrar">
+        <label for="nome">Seu nome completo</label>
+        <input type="text" id="nome" required>
+
+        <label for="codigo">Código da sala</label>
+        <input type="text" id="codigo" style="text-transform:uppercase;" required>
+
+        <label for="senha">Senha de acesso</label>
+        <input type="password" id="senha" required>
+
+        <button type="submit">Entrar</button>
+      </form>
+      <div class="erro" id="erro"></div>
+    </div>
+  </div>
+
+<script src="/js/auth.js"></script>
+<script>
+document.getElementById('form-entrar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const erroEl = document.getElementById('erro');
+  erroEl.classList.remove('mostrar');
+
+  const body = {
+    nome: document.getElementById('nome').value,
+    codigo: document.getElementById('codigo').value,
+    senha: document.getElementById('senha').value
+  };
+
+  try {
+    const data = await ProvaAuth.fetchAluno('/api/aluno/entrar', { method: 'POST', body });
+    ProvaAuth.setAlunoToken(data.token);
+    ProvaAuth.setAlunoDados({ nome: data.aluno_nome, salaNome: data.sala.nome, salaId: data.sala.id, salaCodigo: data.sala.codigo });
+    window.location.href = '/aluno/provas.html';
+  } catch (err) {
+    erroEl.textContent = err.message;
+    erroEl.classList.add('mostrar');
+  }
+});
+</script>
+</body>
+</html>

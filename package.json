@@ -1,0 +1,24 @@
+{
+  "name": "prova-online",
+  "version": "1.0.0",
+  "description": "Sistema de provas online: professora anexa documento com questoes, sistema gera questionario, aluno responde com bloqueio anti-cola, professora corrige dissertativas e ve notas. Backend em Postgres (Supabase), publicavel no Netlify (Functions) e com autenticacao por token (site + app mobile).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "mammoth": "^1.8.0",
+    "multer": "^1.4.5-lts.1",
+    "pdf-parse": "^1.1.1",
+    "pg": "^8.12.0",
+    "serverless-http": "^3.2.0",
+    "uuid": "^9.0.1"
+  }
+}
